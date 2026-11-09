@@ -283,4 +283,6 @@ while(noaa_ready & inflow_ready){
     inflow_ready <- FALSE
   }
 
+ print(paste0("noaa_ready: ",noaa_ready))
+ print(paste0("inflow_ready: ",inflow_ready))
 }
