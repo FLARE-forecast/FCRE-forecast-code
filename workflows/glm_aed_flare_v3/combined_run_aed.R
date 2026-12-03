@@ -57,8 +57,7 @@ while(noaa_ready & inflow_ready){
                   observation = ifelse(variable == "fDOM_QSU_mean", -151.3407 + observation*29.62654, observation),
                   depth_m = as.numeric(ifelse(depth_m == 0.1, 0.0, as.numeric(depth_m)))) |>
     dplyr::rename(depth = depth_m) |>
-    dplyr::filter(site_id == "fcre",
-                  datetime >= as_datetime(config$run_config$start_datetime)) |>
+    dplyr::filter(site_id == "fcre") |>
     dplyr::mutate(datetime = lubridate::as_datetime(datetime)) |>
     readr::write_csv(file.path(config$file_path$qaqc_data_directory,paste0(config$location$site_id, "-targets-insitu.csv")))
 
