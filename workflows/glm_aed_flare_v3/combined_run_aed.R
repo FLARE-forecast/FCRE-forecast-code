@@ -19,6 +19,18 @@ source(file.path(lake_directory, "R/convert_vera4cast_inflow.R"))
 
 config <- FLAREr::set_up_simulation(configure_run_file = configure_run_file, lake_directory = lake_directory, config_set_name = config_set_name)
 
+# stage 2 met: gefs-v12, with a dynamical.org fallback in gefs-v12-dyn if the
+# gefs-v12 forecast has issues (see select_flare_stage2_met() in the loop)
+source(file.path(lake_directory, "R", "dynamical_met", "dynamical_met.R"))
+source(file.path(lake_directory, "R", "check_flare_met.R"))
+source(file.path(lake_directory, "R", "select_flare_stage2_met.R"))
+primary_met_model <- "gefs-v12/stage2/reference_datetime={reference_date}/site_id={site_id}"
+fallback_met_model <- "gefs-v12-dyn/stage2/reference_datetime={reference_date}/site_id={site_id}"
+
+# check_noaa_present() reads future_met_model from the yml, so make sure it
+# looks at gefs-v12 even if the last run used the fallback
+reset_flare_stage2_met(config, primary_met_model, configure_run_file)
+
 noaa_ready <- FLAREr::check_noaa_present(lake_directory,
                                          configure_run_file,
                                          config_set_name = config_set_name)
@@ -50,6 +62,9 @@ message(paste0("inflow ready: ", inflow_ready))
 
 while(noaa_ready & inflow_ready){
 
+  # this pass's run dates (update_run_config() at the end of the loop moves them on)
+  config <- FLAREr::set_up_simulation(configure_run_file = configure_run_file, lake_directory = lake_directory, config_set_name = config_set_name)
+
   source(file.path(lake_directory, "workflows", config_set_name, "generate_inflow_forecast.R"))
 
   readr::read_csv("https://amnh1.osn.mghpcc.org/bio230121-bucket01/vera4cast/targets/project_id=vera4cast/duration=P1D/daily-insitu-targets.csv.gz", show_col_types = FALSE) |>
@@ -57,9 +72,21 @@ while(noaa_ready & inflow_ready){
                   observation = ifelse(variable == "fDOM_QSU_mean", -151.3407 + observation*29.62654, observation),
                   depth_m = as.numeric(ifelse(depth_m == 0.1, 0.0, as.numeric(depth_m)))) |>
     dplyr::rename(depth = depth_m) |>
-    dplyr::filter(site_id == "fcre") |>
+    dplyr::filter(site_id == "fcre",
+                  datetime >= as_datetime(config$run_config$start_datetime)) |>
     dplyr::mutate(datetime = lubridate::as_datetime(datetime)) |>
     readr::write_csv(file.path(config$file_path$qaqc_data_directory,paste0(config$location$site_id, "-targets-insitu.csv")))
+
+  # use the gefs-v12 stage 2 forecast unless it has issues (incomplete, wrong
+  # units, ...); then download it from dynamical.org to gefs-v12-dyn and point
+  # FLARE there. Stops, with the reason, if neither is usable. Uploads use the
+  # OSN keys in AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+  config <- select_flare_stage2_met(config, lake_directory,
+                                    primary_met_model = primary_met_model,
+                                    fallback_met_model = fallback_met_model,
+                                    configure_run_file = configure_run_file,
+                                    s3_access_key = Sys.getenv("AWS_ACCESS_KEY_ID"),
+                                    s3_secret_key = Sys.getenv("AWS_SECRET_ACCESS_KEY"))
 
   FLAREr::run_flare(lake_directory = lake_directory, configure_run_file = configure_run_file, config_set_name = config_set_name)
 
@@ -149,7 +176,7 @@ while(noaa_ready & inflow_ready){
       prediction = ifelse(variable == "NIT_amm", prediction/1000/0.001/(1/18.04),prediction),
       variable = ifelse(variable == "NIT_amm", "NH4_ugL_sample", variable),
       prediction = ifelse(variable == "NIT_nit", prediction/1000/0.001/(1/62.00),prediction),
-      variable = ifelse(variable == "NIT_nit", "NO3NO2_ugL_sample", variable),
+      variable = ifelse(variable == "NIT_amm", "NO3NO2_ugL_sample", variable),
       prediction = ifelse(variable == "PHS_frp", prediction/1000/0.001/(1/94.9714),prediction),
       variable = ifelse(variable == "PHS_frp", "SRP_ugL_sample", variable),
       prediction = ifelse(variable == "CAR_dic", prediction/1000/(1/52.515), prediction),
@@ -185,7 +212,7 @@ while(noaa_ready & inflow_ready){
     facet_wrap(~variable, scale = "free")
 
   file_name <- paste0(config$run_config$sim_name,
-                      "-fcre-",
+                      "-",
                       lubridate::as_date(vera4cast_df$reference_datetime[1]),".csv.gz")
 
   readr::write_csv(vera4cast_df, file = file_name)
@@ -265,6 +292,8 @@ while(noaa_ready & inflow_ready){
   Sys.setenv("AWS_ACCESS_KEY_ID" = var1,
              "AWS_SECRET_ACCESS_KEY" = var2)
 
+  reset_flare_stage2_met(config, primary_met_model, configure_run_file)
+
   noaa_ready <- FLAREr::check_noaa_present(lake_directory,
                                            configure_run_file,
                                            config_set_name = config_set_name)
@@ -282,6 +311,4 @@ while(noaa_ready & inflow_ready){
     inflow_ready <- FALSE
   }
 
- print(paste0("noaa_ready: ",noaa_ready))
- print(paste0("inflow_ready: ",inflow_ready))
 }
