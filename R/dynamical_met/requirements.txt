@@ -1,0 +1,13 @@
+# Python packages for get_met.py (needs Python >= 3.12; 3.13 recommended).
+# dynamical_met_setup() installs these into the .venv-met virtual environment
+# and reinstalls automatically whenever this file changes.
+dask==2025.1.0
+xarray[complete]==2026.1.0
+zarr>=3.2,<4
+certifi
+numpy
+pandas
+pyarrow
+requests
+aiohttp
+dynamical-catalog
